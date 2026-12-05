@@ -1,0 +1,137 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#172554">
+<title>Kalyan School Friends Group</title>
+<style>
+:root{font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;color:#172033;background:#eef2ff}
+*{box-sizing:border-box}body{margin:0;min-height:100vh;background:linear-gradient(145deg,#e0e7ff,#f8fafc)}
+header{background:#172554;color:white;padding:18px 16px;position:sticky;top:0;z-index:2;box-shadow:0 3px 15px #17255430}
+header h1{font-size:20px;margin:0}header p{margin:4px 0 0;color:#c7d2fe;font-size:13px}
+main{max-width:760px;margin:20px auto;padding:0 12px}
+.panel{background:white;border-radius:18px;padding:18px;box-shadow:0 8px 30px #17255412;margin-bottom:14px}
+h2{font-size:18px;margin:0 0 12px}.muted{color:#64748b;font-size:13px}
+input,button{font:inherit}input[type=text],input[type=email],input[type=password]{width:100%;padding:12px;border:1px solid #cbd5e1;border-radius:10px;margin:6px 0 12px;background:white}
+button{border:0;border-radius:10px;padding:11px 15px;background:#2563eb;color:white;font-weight:650;cursor:pointer}
+button.secondary{background:#e2e8f0;color:#172033}button:disabled{opacity:.5;cursor:not-allowed}
+.row{display:flex;gap:8px;flex-wrap:wrap}.row>*{flex:1}
+#chatPanel{display:none}.status{font-size:13px;color:#475569;margin:8px 0}
+#messages{height:48vh;min-height:260px;overflow:auto;border:1px solid #e2e8f0;border-radius:12px;padding:10px;background:#f8fafc}
+.msg{background:white;border:1px solid #e2e8f0;border-radius:12px;padding:9px 11px;margin:8px 0;overflow-wrap:anywhere}
+.msg .meta{font-size:11px;color:#64748b;margin-bottom:4px}.msg img{display:block;max-width:100%;max-height:260px;border-radius:9px;margin-top:7px}
+.composer{display:flex;gap:8px;margin-top:10px}.composer input{flex:1;min-width:0;margin:0}
+#notice{padding:10px;border-radius:10px;background:#eff6ff;color:#1e40af;font-size:13px;margin-top:10px}
+footer{text-align:center;color:#64748b;font-size:12px;padding:12px}
+a{color:#1d4ed8}
+</style>
+</head>
+<body>
+<header><h1>🎓 Kalyan School Friends Group</h1><p>Friends forever ❤️ · Group chat</p></header>
+<main>
+<section class="panel" id="loginPanel">
+<h2>Welcome to the group</h2>
+<p class="muted">Choose how to enter. Guest nickname uses Firebase Anonymous Authentication; it is not a recoverable username/password account.</p>
+<h3 style="font-size:15px">Join with a nickname (no email or phone)</h3>
+<input id="nickname" type="text" maxlength="24" placeholder="Your name, e.g. Manson">
+<button id="guestBtn">Join as guest</button>
+<hr style="border:0;border-top:1px solid #e2e8f0;margin:18px 0">
+<h3 style="font-size:15px">Email and password</h3>
+<input id="email" type="email" placeholder="Email address" autocomplete="email">
+<input id="password" type="password" placeholder="Password (at least 6 characters)" autocomplete="current-password">
+<div class="row"><button id="registerBtn">Create account</button><button class="secondary" id="loginBtn">Log in</button></div>
+<p class="muted">Phone login is not available yet because the Phone provider is disabled in your Firebase project. Username/password-only login needs a secure server-side account system; this page does not pretend a nickname is a password.</p>
+<div id="loginStatus" class="status" role="status"></div>
+</section>
+
+<section class="panel" id="chatPanel">
+<div class="row" style="align-items:center"><div><h2 style="margin-bottom:3px">Group chat</h2><div class="muted" id="whoami"></div></div><button class="secondary" id="logoutBtn" style="flex:0 0 auto">Leave</button></div>
+<div id="notice">Messages are visible to signed-in group members. Please be respectful and do not post private information.</div>
+<div id="messages" aria-live="polite"></div>
+<div class="composer"><input id="messageInput" type="text" maxlength="1500" placeholder="Write a message…"><button id="sendBtn">Send</button></div>
+<div class="row" style="margin-top:9px;align-items:center"><input id="imageInput" type="file" accept="image/*" style="font-size:13px"><button id="imageBtn" class="secondary">Send picture</button></div>
+<div class="status" id="chatStatus"></div>
+</section>
+<footer>Made for classmates · Keep your account password private.</footer>
+</main>
+
+<script type="module">
+import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+import { getAuth, onAuthStateChanged, signInAnonymously, createUserWithEmailAndPassword, signInWithEmailAndPassword, signOut } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
+import { getFirestore, collection, addDoc, query, orderBy, limit, onSnapshot, serverTimestamp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+import { getStorage, ref, uploadBytes, getDownloadURL } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-storage.js";
+
+const firebaseConfig = {
+  apiKey: "AIzaSyBwGL8tVWuHHLQO8Pk3Qe-djk5DMQ3XaJo",
+  authDomain: "my-school-group.firebaseapp.com",
+  projectId: "my-school-group",
+  storageBucket: "my-school-group.firebasestorage.app",
+  messagingSenderId: "372377692007",
+  appId: "1:372377692007:web:f94e5cb5deb6df6abd31c2",
+  measurementId: "G-581E042LMX"
+};
+const app=initializeApp(firebaseConfig), auth=getAuth(app), db=getFirestore(app), storage=getStorage(app);
+const $=id=>document.getElementById(id);
+let currentName="", stopMessages=null;
+function status(id,msg){$(id).textContent=msg}
+function showError(id,e){status(id,e?.message||"Something went wrong. Check your Firebase settings and try again.")}
+$("guestBtn").onclick=async()=>{
+ const name=$("nickname").value.trim();
+ if(!name){status("loginStatus","Enter your name first.");return}
+ try{status("loginStatus","Joining…");sessionStorage.setItem("groupNickname",name);await signInAnonymously(auth)}
+ catch(e){showError("loginStatus",e)}
+};
+$("registerBtn").onclick=async()=>{
+ try{status("loginStatus","Creating account…");await createUserWithEmailAndPassword(auth,$("email").value.trim(),$("password").value)}
+ catch(e){showError("loginStatus",e)}
+};
+$("loginBtn").onclick=async()=>{
+ try{status("loginStatus","Signing in…");await signInWithEmailAndPassword(auth,$("email").value.trim(),$("password").value)}
+ catch(e){showError("loginStatus",e)}
+};
+$("logoutBtn").onclick=async()=>{if(stopMessages)stopMessages();await signOut(auth)};
+onAuthStateChanged(auth,user=>{
+ if(!user){$("loginPanel").style.display="block";$("chatPanel").style.display="none";if(stopMessages)stopMessages();return}
+ currentName=user.isAnonymous?(sessionStorage.getItem("groupNickname")||"Guest"):((user.email||"Member").split("@")[0]);
+ $("whoami").textContent=`Signed in as ${currentName}`;
+ $("loginPanel").style.display="none";$("chatPanel").style.display="block";
+ startMessages();
+});
+function startMessages(){
+ if(stopMessages)stopMessages();
+ const q=query(collection(db,"messages"),orderBy("createdAt","asc"),limit(150));
+ stopMessages=onSnapshot(q,snap=>{
+  const box=$("messages");box.innerHTML="";
+  snap.forEach(doc=>{
+   const m=doc.data(), el=document.createElement("div");el.className="msg";
+   const meta=document.createElement("div");meta.className="meta";meta.textContent=(m.name||"Member")+" · "+(m.createdAt?.toDate?m.createdAt.toDate().toLocaleString():"just now");
+   el.appendChild(meta);
+   if(m.text){const body=document.createElement("div");body.textContent=m.text;el.appendChild(body)}
+   if(m.imageUrl){const img=document.createElement("img");img.src=m.imageUrl;img.alt="Shared group picture";el.appendChild(img)}
+   box.appendChild(el);
+  });
+  box.scrollTop=box.scrollHeight;
+ },e=>status("chatStatus","Could not load messages: "+e.message));
+}
+$("sendBtn").onclick=async()=>{
+ const text=$("messageInput").value.trim();if(!text)return;
+ try{await addDoc(collection(db,"messages"),{name:currentName,text,createdAt:serverTimestamp(),uid:auth.currentUser.uid});$("messageInput").value="";status("chatStatus","Message sent.")}
+ catch(e){showError("chatStatus",e)}
+};
+$("messageInput").addEventListener("keydown",e=>{if(e.key==="Enter")$("sendBtn").click()});
+$("imageBtn").onclick=async()=>{
+ const file=$("imageInput").files[0];if(!file){status("chatStatus","Choose a picture first.");return}
+ if(file.size>5*1024*1024){status("chatStatus","Please choose an image smaller than 5 MB.");return}
+ if(!file.type.startsWith("image/")){status("chatStatus","Please choose an image file.");return}
+ try{
+  status("chatStatus","Uploading picture…");
+  const path=`group-images/${auth.currentUser.uid}/${Date.now()}-${file.name.replace(/[^a-zA-Z0-9._-]/g,"_")}`;
+  const fileRef=ref(storage,path);await uploadBytes(fileRef,file);const imageUrl=await getDownloadURL(fileRef);
+  await addDoc(collection(db,"messages"),{name:currentName,imageUrl,createdAt:serverTimestamp(),uid:auth.currentUser.uid});
+  $("imageInput").value="";status("chatStatus","Picture shared!");
+ }catch(e){showError("chatStatus",e)}
+};
+</script>
+</body>
+</html>
